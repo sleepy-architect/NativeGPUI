@@ -217,6 +217,7 @@ fn finder_window(
             ..window_options()
         },
         |window, cx| {
+            chrome::toolbar::window_corners(window);
             if remember {
                 remember_frame(window, FRAME);
             } else {

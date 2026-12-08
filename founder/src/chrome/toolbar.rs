@@ -139,14 +139,24 @@ const VIEWS: [(&str, &str, &str); 4] = [
     ("squares.below.rectangle", "as Gallery", "gallery view"),
 ];
 const SEARCH_W: f32 = 240.;
+/// macOS 26's radius for a titled window. macOS 27's is [`SYSTEM_RADIUS`].
 const WINDOW_RADIUS: f64 = 26.;
 /// AppKit 27's own radius for every titled window, panel and sheet but alerts.
 pub(crate) const SYSTEM_RADIUS: f64 = 16.;
 
+/// Titled browser windows: 26 until Settings asks for macOS 27.
+pub(crate) fn window_radius() -> f64 {
+    if crate::prefs::macos27_window_corners() {
+        SYSTEM_RADIUS
+    } else {
+        WINDOW_RADIUS
+    }
+}
+
 /// AppKit's corner radius for all titled windows but utility panels, read once as the first opens.
 pub(crate) fn concentric_corners() {
     let key = NSString::from_str("NSConvolutionOverride1");
-    let radius = NSNumber::new_f64(WINDOW_RADIUS);
+    let radius = NSNumber::new_f64(window_radius());
     let defaults = NSDictionary::from_slices(&[&*key], &[&*radius as &AnyObject]);
     unsafe { NSUserDefaults::standardUserDefaults().registerDefaults(&defaults) };
 }
@@ -158,13 +168,58 @@ pub(crate) fn system_corners(window: &Window) {
 }
 
 pub(crate) fn system_corners_of(window: &NSWindow) {
+    set_radius(window, SYSTEM_RADIUS);
+}
+
+/// The chosen titled-window radius, on the browser windows already open.
+pub(crate) fn apply_window_corners(cx: &mut App) {
+    concentric_corners();
+    let radius = window_radius();
+    let mut sheets = Vec::new();
+    for window in crate::navigate::browser_windows(cx) {
+        if let Some(sheet) = window
+            .update(cx, |demo, window, cx| {
+                if let Some(ns_window) = crate::frame::ns_window(window) {
+                    set_radius(&ns_window, radius);
+                }
+                cx.notify();
+                demo.go_sheet
+            })
+            .ok()
+            .flatten()
+        {
+            sheets.push(sheet);
+        }
+    }
+    // After the browser update: a sheet's inner corners read its window back.
+    for sheet in sheets {
+        sheet.update(cx, |_, _, cx| cx.notify()).ok();
+    }
+}
+
+pub(crate) fn window_corners(window: &Window) {
+    if let Some(ns_window) = crate::frame::ns_window(window) {
+        set_radius(&ns_window, window_radius());
+    }
+}
+
+// Not `set_corner_radius`: that stores an override, and `system_corner_radius` keeps the
+// first-paint radius. The Go sheet reads it back for its inner corners.
+fn set_radius(window: &NSWindow, radius: f64) {
     #[cfg(feature = "private-api")]
     if objc2::runtime::NSObjectProtocol::respondsToSelector(window, objc2::sel!(_setCornerRadius:))
+        && read_radius(window).is_none_or(|live| (live - radius).abs() >= 0.5)
     {
-        unsafe { objc2::msg_send![window, _setCornerRadius: SYSTEM_RADIUS] }
+        unsafe { objc2::msg_send![window, _setCornerRadius: radius] }
     }
     #[cfg(not(feature = "private-api"))]
-    let _ = window;
+    let _ = (window, radius);
+}
+
+#[cfg(feature = "private-api")]
+fn read_radius(window: &NSWindow) -> Option<f64> {
+    objc2::runtime::NSObjectProtocol::respondsToSelector(window, objc2::sel!(_cornerRadius))
+        .then(|| unsafe { objc2::msg_send![window, _cornerRadius] })
 }
 
 pub(crate) fn titled_height(content: f32, mtm: MainThreadMarker) -> Pixels {
@@ -441,6 +496,8 @@ impl FinderDemo {
             // GPUI hides the title whenever the titlebar is transparent, which `window_options` is.
             ns_window.setTitleVisibility(NSWindowTitleVisibility::Visible);
         }
+        // After the unified toolbar: AppKit may have just stamped the cached convolution radius.
+        window_corners(window);
         self.toolbar_for = Some(state);
     }
 

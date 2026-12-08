@@ -28,6 +28,7 @@ const SORT_KEYS: [&str; 5] = [
 ];
 const PANE: &str = "ng.finder.pane";
 const GALLERY_PANE: &str = "ng.finder.pane.gallery";
+const MACOS_27_CORNERS: &str = "ng.finder.macos27WindowCorners";
 pub(crate) const SEARCH_RESULTS: &str = "search";
 
 pub(crate) fn defaults() -> Retained<NSUserDefaults> {
@@ -1079,4 +1080,13 @@ pub(crate) fn shows_all_files() -> bool {
 
 pub(crate) fn set_shows_all_files(on: bool) {
     set_setting_on("AppleShowAllFiles", on);
+}
+
+/// macOS 27 window corners, from Settings. Off keeps the macOS 26 radius.
+pub(crate) fn macos27_window_corners() -> bool {
+    setting_on(MACOS_27_CORNERS, false)
+}
+
+pub(crate) fn set_macos27_window_corners(on: bool) {
+    set_setting_on(MACOS_27_CORNERS, on);
 }
