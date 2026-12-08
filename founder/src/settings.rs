@@ -26,7 +26,7 @@ mod tags_pane;
 
 const WIDTH: f32 = 377.;
 const CHROME: f32 = 88.;
-const CONTENT: [f32; 4] = [407., 503., 740., 330.];
+const CONTENT: [f32; 4] = [407., 503., 740., 356.];
 const PANES: [(&str, &str); 4] = [
     ("General", "gearshape"),
     ("Tags", "tag"),
@@ -245,6 +245,18 @@ fn toggle(key: &'static str, label: &str, default: bool) -> impl IntoElement {
     })
 }
 
+fn macos27_corners() -> impl IntoElement {
+    native_checkbox(
+        "ng.finder.settings.macos27WindowCorners",
+        prefs::macos27_window_corners(),
+    )
+    .title("Use macOS 27 window corners")
+    .on_change(|state: &CheckState, _, cx| {
+        prefs::set_macos27_window_corners(*state == CheckState::On);
+        crate::chrome::toolbar::apply_window_corners(cx);
+    })
+}
+
 fn applied(key: &str, cx: &mut App) {
     match key {
         "AppleShowAllExtensions" => {
@@ -415,11 +427,12 @@ impl Settings {
             .unwrap_or(0);
         div()
             .children(toggles(28., 108., 26., &ADVANCED))
-            .child(heading(26., 264., "Keep folders on top:"))
-            .children(toggles(50., 290., 26., &FOLDERS_ON_TOP))
-            .child(heading(26., 350., "When performing a search:"))
+            .child(at(28., 264.).child(macos27_corners()))
+            .child(heading(26., 290., "Keep folders on top:"))
+            .children(toggles(50., 316., 26., &FOLDERS_ON_TOP))
+            .child(heading(26., 376., "When performing a search:"))
             .child(
-                at(50., 374.).child(
+                at(50., 400.).child(
                     native_popup("ng.finder.settings.scope", scope)
                         .items(SCOPES.iter().map(|(label, _)| *label))
                         .width(px(238.))
