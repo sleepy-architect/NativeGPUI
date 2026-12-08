@@ -1,13 +1,16 @@
 use std::ops::Range;
 use std::sync::{Arc, LazyLock};
 
-use gpui::{AnyElement, Pixels, Point, Window, div, point, prelude::*, px};
+use gpui::{
+    AnyElement, MouseButton, MouseDownEvent, Pixels, Point, Window, div, point, prelude::*, px,
+};
 use native_gpui::{native_callout, native_scroll_bars, tokens};
 
 use crate::app::FinderDemo;
 use crate::art::{Poster, art_at, hidden_name, item_art, marked, picture_art, poster_art};
 use crate::data::Line;
 use crate::elastic::stretching;
+use crate::marquee::{self, Place};
 use crate::menus::tiles_menu;
 use crate::palette::Palette;
 use crate::pictures::{self, Hero};
@@ -138,6 +141,15 @@ impl FinderDemo {
                 |this| (&mut this.bands.strip, this.strip.clone()),
                 cx,
             ))
+            .on_mouse_down(MouseButton::Left, {
+                let this = this.clone();
+                move |event: &MouseDownEvent, _, cx| {
+                    this.update(cx, |this, cx| {
+                        this.begin_marquee(Place::Strip, event.position, &event.modifiers, cx);
+                    })
+                    .ok();
+                }
+            })
             .child(div().w(px(strip.start(lines.len()))).h_full().flex_none())
             .children(seen.clone().map(|index| {
                 let line = &lines[index];
@@ -211,16 +223,39 @@ impl FinderDemo {
                     .justify_center()
                     .children(hero),
             )
-            .child(
+            .child({
+                let band = self
+                    .marquee_is(Place::Strip)
+                    .then(|| marquee::layer(cx.entity()));
                 div()
                     .relative()
                     .flex_none()
                     .child(tiles_menu("ng.finder.strip.menu", this, hit, strip_row))
                     .child(div().absolute().inset_0().child(
                         native_scroll_bars("ng.finder.strip.scroll_bars").horizontal(&self.strip),
-                    )),
-            )
+                    ))
+                    .children(band)
+            })
             .into_any_element()
+    }
+
+    pub(crate) fn strip_marquee_items(&self) -> Vec<(crate::marquee::Rect, gpui::SharedString)> {
+        let strip = Strip::at(self.gallery_look);
+        self.lines(false)
+            .iter()
+            .enumerate()
+            .map(|(index, line)| {
+                (
+                    crate::marquee::Rect {
+                        x: strip.start(index),
+                        y: strip.margin,
+                        w: strip.cell,
+                        h: strip.cell + strip.title,
+                    },
+                    line.key.clone(),
+                )
+            })
+            .collect()
     }
 
     fn hero(

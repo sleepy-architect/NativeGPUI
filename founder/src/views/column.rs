@@ -17,6 +17,7 @@ use crate::dragdrop::{Lit, RowDrag, RowGhost, drop_lands, flashed};
 use crate::elastic::{shifted, stretching};
 use crate::fit;
 use crate::locations::{COMPUTER, place};
+use crate::marquee::{self, Place, row_band};
 use crate::menus::rows_menu;
 use crate::palette::Palette;
 use crate::prefs;
@@ -468,8 +469,47 @@ impl FinderDemo {
                     .left_0()
                     .right_0()
                     .child(bars),
+            )
+            .on_mouse_down(MouseButton::Left, {
+                let this = this.clone();
+                move |event: &MouseDownEvent, _, cx| {
+                    this.update(cx, |this, cx| {
+                        this.begin_marquee(
+                            Place::Column(index),
+                            event.position,
+                            &event.modifiers,
+                            cx,
+                        );
+                    })
+                    .ok();
+                }
+            })
+            .children(
+                self.marquee_is(Place::Column(index))
+                    .then(|| marquee::layer(cx.entity())),
             );
         rows_menu(("ng.finder.column.menu", index), this, hit, column).into_any_element()
+    }
+
+    pub(crate) fn column_marquee_items(
+        &self,
+        index: usize,
+    ) -> Vec<(crate::marquee::Rect, SharedString)> {
+        let Some(folder) = self.column_chain().0.get(index).map(|rung| rung.folder) else {
+            return Vec::new();
+        };
+        let rows = self.column_listing(folder);
+        let row_h = self.column_look.row_h();
+        let origin = f32::from(self.under_bars()) + TOP_GAP;
+        rows.iter()
+            .enumerate()
+            .map(|(row, line)| {
+                (
+                    row_band(origin + row as f32 * row_h, row_h),
+                    line.key.clone(),
+                )
+            })
+            .collect()
     }
 
     pub(crate) fn column_open(

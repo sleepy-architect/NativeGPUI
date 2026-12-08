@@ -25,6 +25,7 @@ mod item_info;
 mod keep;
 mod listing;
 mod locations;
+mod marquee;
 mod menus;
 mod meta;
 mod navigate;

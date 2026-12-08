@@ -22,6 +22,7 @@ use crate::data::{Column, Line, Order, Row};
 use crate::dragdrop::{GHOST_ALPHA, Grabbed, KeyDrag, Lit, RowDrag, drop_hover, drop_target};
 use crate::elastic::stretching;
 use crate::item_info::item_info;
+use crate::marquee::{self, Place};
 use crate::menus::tiles_menu;
 use crate::palette::Palette;
 use crate::prefs;
@@ -1303,17 +1304,27 @@ impl FinderDemo {
         // Hit-tested by hand: GPUI's drag is a bubble listener and misses a press a tile swallows.
         let canvas =
             canvas.on_mouse_down(MouseButton::Left, move |event: &MouseDownEvent, _, cx| {
-                let at = event.position - scroll.bounds().origin - scroll.offset() - shift;
-                if tile_at(&layout.tiles, at, cell).is_some() {
-                    return;
-                }
                 this.update(cx, |this: &mut FinderDemo, cx| {
-                    this.deselect();
-                    cx.notify();
+                    this.begin_marquee(Place::Icons, event.position, &event.modifiers, cx);
                 })
                 .ok();
             });
-        tiles_menu("ng.finder.icons.menu", cx.entity().downgrade(), hit, canvas).into_any_element()
+        let band = self
+            .marquee_is(Place::Icons)
+            .then(|| marquee::layer(cx.entity()));
+        div()
+            .flex_1()
+            .flex()
+            .flex_col()
+            .relative()
+            .child(tiles_menu(
+                "ng.finder.icons.menu",
+                cx.entity().downgrade(),
+                hit,
+                canvas,
+            ))
+            .children(band)
+            .into_any_element()
     }
 
     fn keeps_places(&self) -> bool {
@@ -1440,8 +1451,30 @@ impl FinderDemo {
         self.icons.land(keys.iter().filter_map(named).collect(), at);
     }
 
-    fn icon_shift(&self) -> Point<Pixels> {
+    pub(crate) fn icon_shift(&self) -> Point<Pixels> {
         self.bands.icons.shown() + point(px(0.), self.under_bars())
+    }
+
+    pub(crate) fn icon_marquee_items(&self) -> Vec<(crate::marquee::Rect, SharedString)> {
+        let Some(layout) = &self.icons.layout else {
+            return Vec::new();
+        };
+        let cell = layout.options.cell;
+        layout
+            .tiles
+            .iter()
+            .map(|(key, at)| {
+                (
+                    crate::marquee::Rect {
+                        x: f32::from(at.x),
+                        y: f32::from(at.y),
+                        w: cell.width,
+                        h: cell.height,
+                    },
+                    key.clone(),
+                )
+            })
+            .collect()
     }
 
     pub(crate) fn arrangement(&self) -> Option<Arrangement> {
