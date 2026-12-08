@@ -41,6 +41,7 @@ pub(crate) fn ns_view(window: &Window) -> Option<Retained<NSView>> {
 
 impl Render for FinderDemo {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.settle_marquee(window);
         if self.sidebar.is_none() {
             self.install(window, cx);
         }

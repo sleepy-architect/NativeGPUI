@@ -20,6 +20,7 @@ use crate::data::{Column, Line, Row, date_style, intern, kind_text, list_date, t
 use crate::dragdrop::{RowDrag, RowGhost, flashed};
 use crate::elastic::{shifted, stretching};
 use crate::listing::Slot;
+use crate::marquee::{self, Place, row_band};
 use crate::menus::rows_menu;
 use crate::palette::Palette;
 use crate::prefs;
@@ -425,7 +426,6 @@ impl FinderDemo {
         let slots = self.slots(&lines);
         let hit = self.row_at(pads, look.row_h);
         let count = slots.as_ref().map_or(lines.len(), |slots| slots.len());
-        let rows_end = px((pads + count) as f32 * look.row_h);
         let stretch = f32::from(self.bands.rows.shown().y);
 
         // The count and the rows it indexes come from one read: a second read can be shorter.
@@ -479,7 +479,9 @@ impl FinderDemo {
             },
             cx,
         ));
-        let scroll = self.scroll.clone();
+        let band = self
+            .marquee_is(Place::List)
+            .then(|| marquee::layer(cx.entity()));
 
         div()
             .flex_1()
@@ -496,20 +498,34 @@ impl FinderDemo {
             ))
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                    let state = scroll.0.borrow();
-                    let list = &state.base_handle;
-                    let y = event.position.y
-                        - list.bounds().origin.y
-                        - list.offset().y
-                        - this.bands.rows.shown().y;
-                    if y >= rows_end && !event.modifiers.shift && !event.modifiers.platform {
-                        this.deselect();
-                        cx.notify();
-                    }
+                cx.listener(|this, event: &MouseDownEvent, _, cx| {
+                    this.begin_marquee(Place::List, event.position, &event.modifiers, cx);
                 }),
             )
+            .children(band)
             .into_any_element()
+    }
+
+    pub(crate) fn list_marquee_items(&self) -> Vec<(crate::marquee::Rect, SharedString)> {
+        let lines = self.lines(true);
+        let slots = self.slots(&lines);
+        let (pads, _) = self.list_inset();
+        let row_h = self.row_h();
+        let count = slots.as_ref().map_or(lines.len(), |slots| slots.len());
+        let mut items = Vec::new();
+        for at in 0..count {
+            let Some(index) = slot_line(&slots, at) else {
+                continue;
+            };
+            let Some(line) = lines.get(index) else {
+                continue;
+            };
+            items.push((
+                row_band((pads + at) as f32 * row_h, row_h),
+                line.key.clone(),
+            ));
+        }
+        items
     }
 
     /// From the scroll offset, not the list's own range: it also asks for row 0 to measure it.

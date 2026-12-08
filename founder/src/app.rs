@@ -175,6 +175,7 @@ pub(crate) struct FinderDemo {
     pub(crate) remote_jobs: crate::remote::Jobs,
     pub(crate) weighing: HashMap<&'static str, gpui::Task<()>>,
     pub(crate) shown_hero: Cell<Option<f32>>,
+    pub(crate) marquee: Option<crate::marquee::Gesture>,
 }
 
 impl FinderDemo {
@@ -347,6 +348,7 @@ impl FinderDemo {
             remote_jobs: crate::remote::Jobs::default(),
             weighing: HashMap::new(),
             shown_hero: Cell::new(None),
+            marquee: None,
         };
         this.set_order(this.view_sort(this.view));
         this.load_columns();
