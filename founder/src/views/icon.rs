@@ -1131,6 +1131,8 @@ impl FinderDemo {
         let mut canvas = div()
             .id("ng.finder.icons")
             .flex_1()
+            .min_w(px(0.))
+            .min_h(px(0.))
             .relative()
             // Runs on beneath the pane, but scrolls only as far as the pane's edge.
             .pr(self.metrics().right)
@@ -1312,8 +1314,14 @@ impl FinderDemo {
         let band = self
             .marquee_is(Place::Icons)
             .then(|| marquee::layer(cx.entity()));
+        // A flex item's automatic minimum is its content. This pane would then
+        // grow to the grid, the scroller's max offset would stay 0, and a
+        // trackpad pull would rubber-band back to the top.
         div()
             .flex_1()
+            .min_w(px(0.))
+            .min_h(px(0.))
+            .overflow_hidden()
             .flex()
             .flex_col()
             .relative()
