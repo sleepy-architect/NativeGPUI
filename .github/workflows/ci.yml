@@ -8,11 +8,12 @@ on:
     branches:
       - "**"
 
-# One in-flight run per branch. A push and a pull request for that branch share
-# the group, so the newer run cancels the older one. A push to main is not
-# cancelled: that run is the one that publishes a release.
+# One in-flight run per branch and event. Push and pull_request stay in
+# separate groups: a same-repo pull request was cancelling the push after
+# that push already had a runner, and the replacement was never acquired.
+# A push to main is not cancelled: that run is the one that publishes a release.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}-${{ github.event_name }}
   cancel-in-progress: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
 
 env:
@@ -25,6 +26,10 @@ env:
 jobs:
   check:
     runs-on: macos-15
+    # This repo also receives a push for the same commit. Running the
+    # pull_request job as well asks for a second Mac. Fork pull requests
+    # have no push here, so they still run.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     steps:
       - uses: actions/checkout@v5
       - name: Free disk space
