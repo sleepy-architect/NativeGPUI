@@ -2,34 +2,79 @@ name: ci
 
 on:
   push:
-    branches: [main]
+    branches:
+      - "**"
   pull_request:
+    branches:
+      - "**"
+
+# One in-flight run per branch and event. Push and pull_request stay in
+# separate groups: a same-repo pull request was cancelling the push after
+# that push already had a runner, and the replacement was never acquired.
+# A push to main is not cancelled: that run is the one that publishes a release.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  # The arm64 macOS runner has 7 GB. Two rustc processes stay inside that.
+  # Incremental artifacts are not restored from the cache, so leave them off.
+  CARGO_BUILD_JOBS: "2"
+  CARGO_INCREMENTAL: "0"
 
 jobs:
   check:
-    runs-on: macos-26
+    runs-on: macos-15
+    # This repo also receives a push for the same commit. Running the
+    # pull_request job as well asks for a second Mac. Fork pull requests
+    # have no push here, so they still run.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/cache@v4
+      - uses: actions/checkout@v5
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf /Library/Developer/CoreSimulator "$HOME/Library/Android" || true
+          df -h /
+      - name: Rust toolchain
+        run: rustup update stable && rustup default stable && rustup component add rustfmt
+      - uses: Swatinem/rust-cache@v2
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-          key: cargo-${{ hashFiles('Cargo.lock') }}
-      - run: rustup update stable && rustup default stable && rustup component add rustfmt
+          cache-on-failure: true
+      - name: Toolchain
+        run: |
+          # Default Xcode on this image is 16.4 (macOS 15.5 SDK). Xcode 26 is
+          # installed beside it and is what metal and actool need for a 26.0 target.
+          sudo xcode-select -s /Applications/Xcode_26.3.app
+          rustc --version
+          cargo --version
+          xcodebuild -version
+          xcrun --show-sdk-path
+          xcrun --find metal
+          xcrun --find actool
       - run: cargo fmt --all --check
       - run: cargo build --release --examples
       - run: cargo build --release --examples --features private-api
       - run: cargo build --release -p founder
       - run: cargo test --release --lib
-      - run: cargo test --release -p finder-fs -p fsearch -p founder-cli -p finder-sftp
+      - run: cargo test --release -p founder -p finder-fs -p fsearch -p founder-cli -p finder-sftp
       - run: RUSTDOCFLAGS="-D warnings" cargo doc --no-deps
       - run: ./scripts/surface.sh
+      - name: Bundle app
+        run: ./founder/scripts/bundle.sh
+      - name: Zip app
+        run: ditto -c -k --keepParent "dist/Found'er.app" dist/Founder.zip
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Founder
+          path: dist/Founder.zip
+          if-no-files-found: error
 
   release:
     needs: check
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
-    runs-on: macos-26
+    runs-on: macos-15
     permissions:
       contents: write
     concurrency:
@@ -38,7 +83,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
       - id: version
@@ -53,15 +98,17 @@ jobs:
             printf '\nUnsigned: move it to Applications, open it, then allow it under System Settings > Privacy & Security.\n'
           } > "$RUNNER_TEMP/notes.md"
       - if: steps.version.outputs.publish == 'true'
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            ~/.cargo/bin
-          key: release-${{ hashFiles('Cargo.lock') }}
+        name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf /Library/Developer/CoreSimulator "$HOME/Library/Android" || true
+          df -h /
       - if: steps.version.outputs.publish == 'true'
-        run: rustup update stable && rustup default stable
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.3.app
+          rustup update stable && rustup default stable
+      - if: steps.version.outputs.publish == 'true'
+        uses: Swatinem/rust-cache@v2
       - if: steps.version.outputs.publish == 'true'
         run: cargo about --version || cargo install cargo-about --locked --features cli
       - if: steps.version.outputs.publish == 'true'
