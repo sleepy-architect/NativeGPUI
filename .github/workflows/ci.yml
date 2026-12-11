@@ -24,7 +24,7 @@ env:
 
 jobs:
   check:
-    runs-on: macos-26
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v5
       - name: Free disk space
@@ -39,9 +39,13 @@ jobs:
           cache-on-failure: true
       - name: Toolchain
         run: |
+          # Default Xcode on this image is 16.4 (macOS 15.5 SDK). Xcode 26 is
+          # installed beside it and is what metal and actool need for a 26.0 target.
+          sudo xcode-select -s /Applications/Xcode_26.3.app
           rustc --version
           cargo --version
           xcodebuild -version
+          xcrun --show-sdk-path
           xcrun --find metal
           xcrun --find actool
       - run: cargo fmt --all --check
@@ -65,7 +69,7 @@ jobs:
   release:
     needs: check
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
-    runs-on: macos-26
+    runs-on: macos-15
     permissions:
       contents: write
     concurrency:
@@ -95,7 +99,9 @@ jobs:
           sudo rm -rf /Library/Developer/CoreSimulator "$HOME/Library/Android" || true
           df -h /
       - if: steps.version.outputs.publish == 'true'
-        run: rustup update stable && rustup default stable
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.3.app
+          rustup update stable && rustup default stable
       - if: steps.version.outputs.publish == 'true'
         uses: Swatinem/rust-cache@v2
       - if: steps.version.outputs.publish == 'true'
